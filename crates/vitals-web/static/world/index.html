@@ -166,6 +166,17 @@ canvas#globe.dragging{cursor:grabbing}
 .pdoc .trend{font-family:"IBM Plex Mono",monospace;font-size:.74rem;color:var(--ink-2);margin:.35rem 0 0}
 .pdoc .trend b{color:var(--proven);font-weight:600}
 .pdoc .trend b.up{color:var(--ramp-6)}
+/* The country a finger picked, under the globe it was picked on (`#here`). A phone only: there the
+   panel is a screen further down, so a tap on the globe changed a card nobody could see (2 Dec
+   2026). Wider screens have the panel beside the globe or right under it and never show this. */
+.here{display:none}
+.here .top{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
+.here .top b{font-family:Archivo,Arial,sans-serif;font-weight:700;font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
+.here .close{flex:0 0 auto;font:inherit;font-size:.85rem;line-height:1;background:none;border:1px solid var(--rule);
+  border-radius:.4rem;color:var(--ink-2);padding:.35rem .6rem;cursor:pointer}
+.here .close:hover{border-color:var(--ink-3);color:var(--ink)}
+.here .close:focus-visible{outline:2px solid var(--proven);outline-offset:2px}
+.here .beds{margin:.45rem 0 0;font-size:.88rem;color:var(--ink-2)}
 
 .panel{background:var(--surface);border:1px solid var(--rule);border-radius:.75rem;padding:1rem 1.1rem;min-height:12rem}
 .panel h2{font-family:Archivo,Arial,sans-serif;font-weight:700;font-size:1.05rem;margin:0;letter-spacing:-.01em}
@@ -248,17 +259,21 @@ footer{margin-top:2.4rem;padding-top:1rem;border-top:1px solid var(--rule-soft);
 .sr{position:absolute;left:-9999px}
 
 @media (max-width:760px){
-  /* The order a thumb meets them in: what the ward is, how many are in it, who they are, and then
-     the globe. The panel was under the globe and 278 px of legend, 1,216 px down the page. */
+  /* The numbers, then the globe, then the patients (2 Dec 2026). The globe was the fourth screen
+     down, under the beds and both films (y 3,168 at 390 × 844). The headline and the lede come
+     after the patients. A country picked on the globe shows its card under the globe (`#here`),
+     because the panel is below the legend. */
   .wrap{padding:0 1rem 2.5rem;display:flex;flex-direction:column}
   /* Everything not named below goes last rather than first — the credits are a direct child of
      the page too, and an unordered child of a flex row sits at 0, which put them above the
-     headline. */
+     headline. The lede was one of those: added after this list, it sat under the links. */
   .wrap>*{order:9}
-  .wrap>.rail{order:0} .wrap>h1{order:1} .wrap>.mission{order:2} .wrap>.figures{order:3}
-  .wrap>.panel{order:4;margin:.2rem 0 .2rem} .wrap>.film{order:5} .wrap>.sub{order:6}
-  .wrap>.stage{order:7}
-  .wrap>.tray{order:7} .wrap>.links{order:8}
+  .wrap>.rail{order:0} .wrap>.figures{order:1;margin-top:.9rem} .wrap>.stage{order:2;margin-top:0}
+  .wrap>.panel{order:3;margin:1rem 0 .2rem} .wrap>.tray{order:4}
+  .wrap>h1{order:5} .wrap>.lede{order:6} .wrap>.mission{order:6}
+  .wrap>.film{order:7} .wrap>.sub{order:8} .wrap>.links{order:8}
+  .here:not([hidden]){display:block;margin:.6rem 0 0;padding:.6rem .75rem;background:var(--surface);
+    border:1px solid var(--rule);border-radius:.6rem}
   .globe-wrap{max-width:100%}
   a.take{padding:.3rem .45rem}
   .stage{grid-template-columns:1fr;gap:.9rem}
@@ -347,6 +362,12 @@ footer{margin-top:2.4rem;padding-top:1rem;border-top:1px solid var(--rule-soft);
     <div class="globe-wrap">
       <canvas id="globe" width="900" height="900" aria-label="A globe of the world, every country coloured by how many people it has per doctor; a country with somebody on the ward is ringed and carries a count"></canvas>
       <div class="tip" id="tip" hidden></div>
+      <!-- The phone's country card, filled by `renderHere`; see `.here` in the style. -->
+      <div class="here" id="here" hidden>
+        <div class="top"><b id="herename"></b><button type="button" class="close" id="hereclose" aria-label="Clear the country">&times;</button></div>
+        <div class="pdoc" id="heredoc" hidden></div>
+        <p class="beds" id="herebeds"></p>
+      </div>
       <div class="filters" id="filters" role="group" aria-label="Show patients by difficulty">
         <span>SHOW</span>
         <button type="button" role="switch" data-d="student" aria-pressed="true">student</button>
@@ -384,8 +405,9 @@ footer{margin-top:2.4rem;padding-top:1rem;border-top:1px solid var(--rule-soft);
   <!-- Beside the headline rather than below the intro: the beds are what a stranger came for, and
        on a wide screen the panel used to start 324 px down the page with nothing in the gap
        (measured on 00044). It is a child of the page now rather than of the stage, which is what
-       lets it take a column of its own on a wide screen and a place of its own on a phone — right
-       after the figures, before the globe, where a thumb reaches it first. -->
+       lets it take a column of its own on a wide screen and a place of its own on a phone — after
+       the globe and the figures. On a phone a picked country's card is also under the globe
+       (`#here`), since this panel is a screen further down there. -->
   <aside class="panel" id="panel" aria-live="polite">
     <!-- Says where it goes, not that it shuts: what a reader wants back is the beds, which is
          what this panel holds when nothing is selected. -->
@@ -1152,7 +1174,10 @@ function byClosest(a, b) {
 // change with both its years — or "series too short". Shown on the doctors layer only; on the
 // ward layer the panel is about who is in the beds.
 function renderDoctors(id) {
-  const box = $("pdoc");
+  // The panel's card, and its copy under the globe on a phone (`#here`).
+  for (const box of [$("pdoc"), $("heredoc")]) doctorsCard(box, id);
+}
+function doctorsCard(box, id) {
   /* Shown whenever the doctors layer is on, which is by default — the panel used to be about the
      beds or about the shortage, and the founder's ruling is that it is about both at once. */
   if (!layers.doctors) { box.hidden = true; return; }
@@ -1232,7 +1257,23 @@ function renderPanel(id) {
       }
     }
   }
+  renderHere(!list.length && !queued.length);
   $("panel").classList.add("open");
+}
+/* The phone's copy of the panel's head, under the globe: the same heading, the same doctors card,
+   and a way down to the rows — or the panel's own sentence when there are none. The style hides it
+   on every wider screen. */
+function renderHere(empty) {
+  $("herename").textContent = $("ptitle").textContent;
+  const beds = $("herebeds");
+  beds.textContent = "";
+  if (empty) beds.textContent = $("pempty").textContent;
+  else {
+    const a = document.createElement("a");
+    a.href = "#panel"; a.textContent = "see who is here ↓";
+    beds.appendChild(a);
+  }
+  $("here").hidden = false;
 }
 /* Nothing selected is not nothing to show.
    The panel said "Nobody selected" over the best space on the page while the three patients a
@@ -1254,6 +1295,7 @@ function renderBeds() {
                              : `${queued.length} patients waiting for the door`)
       : list.length === 1 ? "1 patient in a bed" : `${list.length} patients in beds`;
   $("pdoc").hidden = true;
+  $("here").hidden = true;
   $("plist").textContent = "";
   if (waitingPanel) {
     $("pempty").hidden = true;
@@ -1314,6 +1356,7 @@ function renderTray() {
   for (const p of list) $("traylist").appendChild(row(p, true));
 }
 $("close").addEventListener("click", clearPanel);
+$("hereclose").addEventListener("click", clearPanel);
 /* And from the keyboard. Only while a country is selected: Escape over the beds would be a key
    that does nothing, and Escape is the key a reader presses when a thing is in the way. */
 addEventListener("keydown", e => { if (e.key === "Escape" && selected) clearPanel(); });

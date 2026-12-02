@@ -223,7 +223,8 @@ fn every_control_has_a_focus_rule_of_its_own() {
     // browser to decide the focus was keyboard-shaped.
     let wants: &[(&str, &[&str])] = &[
         ("static/world/index.html", &["a.take", ".filters button", ".yearrow button",
-                                      ".yearrow input", ".panel .close", ".legend .note>summary"]),
+                                      ".yearrow input", ".panel .close", ".here .close",
+                                      ".legend .note>summary"]),
         ("static/bay.css", &[".btn", "#cmd"]),
     ];
     let mut quiet = Vec::new();
