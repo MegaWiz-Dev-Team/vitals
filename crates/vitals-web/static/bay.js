@@ -4650,6 +4650,161 @@ function paintGuide(){
   el.innerHTML=guideHtml(taken?wardGuide(true, ASKED, ORDERED, mode):null, LEASEMIN);
 }
 
+/* ─── the visitor book ───────────────────────────────────────────────────────
+   Most people who open a bed will not treat anybody; a note is what they can still do (2 Dec
+   2026). A line in the strip says how many have written and what the last one said — the strip is
+   the first thing on the page after the name, so a stranger sees that others came — and the book
+   opens over the bay rather than in it, so the cockpit keeps the rows it measured.
+   The patient answers each note when able (`visit.rs` decides). Then the patient asks to keep it on
+   chain, and the writer's own key signs the memo through the same round trip as a shift
+   (`wardDo` → `/api/ward/visit/keep` → `/api/ward/submit`). */
+let VISITS=[], VISITKEEP=null;
+const visitFrom=n=>n.name||PACK.ui.visit_from||'a visitor';
+const visitTx=sig=>'https://explorer.solana.com/tx/'+encodeURIComponent(sig)+'?cluster=devnet';
+async function loadVisits(){
+  if(!WARD)return;
+  try{
+    const r=await (await fetch('/api/ward/visits?patient='+encodeURIComponent(WARD))).json();
+    if(Array.isArray(r.notes))VISITS=r.notes;
+  }catch(e){ /* no book is a strip without its line, not a broken page */ }
+  paintVisitLine();
+  if($('#visitbook'))paintVisitList();
+}
+function paintVisitLine(){
+  const bar=$('#wardbar'); if(!bar)return;
+  let line=$('#visitline');
+  if(!line){ line=document.createElement('div'); line.id='visitline'; bar.appendChild(line); }
+  const n=VISITS.length, last=VISITS[0];
+  const words=PACK.ui.visit_notes||(n===1?'note':'notes');
+  line.innerHTML='<span class="vl-count">💌 <b>'+n+'</b> '+esc(words)+'</span>'
+    +(last?'<span class="vl-last">“'+esc(last.text)+'” — '+esc(visitFrom(last))
+      +(last.chain?' <span class="vl-chain">⛓</span>':'')+'</span>':'')
+    +'<button class="btn go" id="visitopen" type="button"></button>';
+  $('#visitopen').textContent=PACK.ui.visit_write||('Write to '+pro().o);
+  $('#visitopen').onclick=openVisitBook;
+}
+function openVisitBook(){
+  let box=$('#visitbook');
+  if(!box){
+    box=document.createElement('div'); box.id='visitbook';
+    box.innerHTML='<div class="vb-panel" role="dialog" aria-modal="true" aria-labelledby="vb-title">'
+      +'<div class="vb-head"><h2 id="vb-title"></h2><button class="btn" type="button" id="vb-close"></button></div>'
+      +'<p class="vb-lead" id="vb-lead"></p>'
+      +'<form id="vb-form" autocomplete="off">'
+      +'<input id="vb-name" maxlength="40">'
+      +'<textarea id="vb-text" maxlength="280" rows="3" required></textarea>'
+      +'<div class="vb-row"><span class="vb-err" id="vb-err" role="alert"></span>'
+      +'<button class="btn go" type="submit" id="vb-send"></button></div></form>'
+      +'<div id="vb-keep" hidden></div>'
+      +'<ol class="vb-list" id="vb-list"></ol></div>';
+    document.body.appendChild(box);
+    box.addEventListener('click',e=>{ if(e.target===box)closeVisitBook(); });
+    $('#vb-close').onclick=closeVisitBook;
+    $('#vb-form').onsubmit=sendVisit;
+  }
+  const name=(WARDSHIFT&&WARDSHIFT.name)||'';
+  $('#vb-title').textContent=(PACK.ui.visit_title||'Visitor book')+(name?' · '+name:'');
+  $('#vb-close').textContent=PACK.ui.visit_close||'close';
+  $('#vb-lead').textContent=PACK.ui.visit_lead||'Anyone can write — you do not have to treat anybody.';
+  $('#vb-name').placeholder=PACK.ui.visit_name||'your name (optional)';
+  $('#vb-text').placeholder=PACK.ui.visit_text||'a few words of encouragement';
+  $('#vb-send').textContent=PACK.ui.visit_send||'send';
+  $('#vb-err').textContent='';
+  paintVisitList();
+  box.hidden=false; document.documentElement.classList.add('vb-open');
+  $('#vb-text').focus();
+}
+function closeVisitBook(){
+  const box=$('#visitbook'); if(box)box.hidden=true;
+  document.documentElement.classList.remove('vb-open');
+  const o=$('#visitopen'); if(o)o.focus();
+}
+addEventListener('keydown',e=>{ const b=$('#visitbook'); if(e.key==='Escape'&&b&&!b.hidden)closeVisitBook(); });
+function paintVisitList(){
+  const list=$('#vb-list'); if(!list)return;
+  list.textContent='';
+  if(!VISITS.length){
+    const li=document.createElement('li'); li.className='vb-empty';
+    li.textContent=PACK.ui.visit_empty||'Nobody has written yet. Be the first.';
+    list.appendChild(li); return;
+  }
+  const name=(WARDSHIFT&&WARDSHIFT.name)||'';
+  for(const n of VISITS){
+    const li=document.createElement('li'); li.className='vb-note';
+    const say=document.createElement('p'); say.className='vb-text'; say.textContent='“'+n.text+'”';
+    const who=document.createElement('p'); who.className='vb-who';
+    who.textContent='— '+visitFrom(n)+(n.at?' · '+new Date(n.at*1000).toLocaleString():'');
+    li.append(say, who);
+    if(n.chain&&n.chain.signature){
+      const a=document.createElement('a'); a.className='vb-chain'; a.href=visitTx(n.chain.signature);
+      a.target='_blank'; a.rel='noopener'; a.textContent=PACK.ui.visit_kept||'⛓ on the chain';
+      li.appendChild(a);
+    }
+    if(n.reply){
+      const d=document.createElement('div'); d.className='turn her vb-reply';
+      d.innerHTML='<span class="who"></span><span class="say"></span>';
+      d.querySelector('.who').textContent=name;
+      d.querySelector('.say').textContent=n.reply;
+      hearButton(d, n.reply);
+      li.appendChild(d);
+    }
+    list.appendChild(li);
+  }
+}
+async function sendVisit(e){
+  e.preventDefault();
+  const text=$('#vb-text').value.trim(); if(!text)return;
+  const send=$('#vb-send'); send.disabled=true; send.textContent=PACK.ui.visit_sending||'sending…';
+  $('#vb-err').textContent=''; $('#vb-keep').hidden=true;
+  let r={};
+  try{
+    const me=await identity();
+    r=await (await fetch('/api/ward/visit?patient='+encodeURIComponent(WARD),{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ name:$('#vb-name').value, text, lang:LANG||undefined, player:me?me.pub:undefined })
+    })).json();
+  }catch(err){ r={error:'could not reach the ward — try again'}; }
+  send.disabled=false; send.textContent=PACK.ui.visit_send||'send';
+  if(!r.note){ $('#vb-err').textContent=r.error||'could not keep it — try again'; return; }
+  $('#vb-text').value='';
+  VISITS.unshift(r.note);
+  paintVisitList(); paintVisitLine();
+  if(!r.note.reply){
+    const name=(WARDSHIFT&&WARDSHIFT.name)||'';
+    $('#vb-err').textContent=PACK.ui.visit_no_reply||(name+' cannot answer right now — your note is in the book.');
+  }
+  if(r.may_keep)askToKeep(r.note);
+}
+/* The patient's own request, under the note it is about — and what keeping it means, beside the
+   button that does it: a memo cannot be taken back by anybody. */
+function askToKeep(note){
+  VISITKEEP=note.id;
+  const k=$('#vb-keep'); k.hidden=false;
+  k.innerHTML='<p class="vb-ask"></p><p class="vb-perm"></p>'
+    +'<div class="vb-row"><button class="btn go" type="button" id="vb-keepit"></button>'
+    +'<button class="btn" type="button" id="vb-notnow"></button><span class="vb-err" id="vb-kerr"></span></div>';
+  const name=(WARDSHIFT&&WARDSHIFT.name)||'';
+  k.querySelector('.vb-ask').textContent=(name?name+': ':'')+'“'+(PACK.ui.visit_ask_keep||'May I keep your words on my chain?')+'”';
+  k.querySelector('.vb-perm').textContent=PACK.ui.visit_keep_note||'On the chain it is public and permanent — nobody can take it off, not even us.';
+  $('#vb-keepit').textContent=PACK.ui.visit_keep||'Keep it on the chain';
+  $('#vb-notnow').textContent=PACK.ui.visit_not_now||'Not now';
+  $('#vb-notnow').onclick=()=>{ k.hidden=true; VISITKEEP=null; };
+  $('#vb-keepit').onclick=keepVisit;
+}
+async function keepVisit(){
+  const nid=VISITKEEP; if(!nid)return;
+  const b=$('#vb-keepit'); b.disabled=true;
+  const r=await wardDo('/api/ward/visit/keep?patient='+encodeURIComponent(WARD)+'&note='+encodeURIComponent(nid));
+  b.disabled=false;
+  if(r&&r.kept){
+    const n=VISITS.find(x=>x.id===nid); if(n)n.chain={signature:r.tx};
+    VISITKEEP=null; $('#vb-keep').hidden=true;
+    paintVisitList(); paintVisitLine();
+    return;
+  }
+  $('#vb-kerr').textContent=(r&&(r.refused||r.error))||'the chain did not take it — try again';
+}
+
 function wardGate(){
   const no=takeFirst(WARD, id, pro().o);
   document.documentElement.classList.toggle('untaken', !!no);
@@ -4966,6 +5121,7 @@ async function openShift(){
      admits men and women, and until this line runs the page would be speaking about EP1's
      patient. Driving a shift on Rafael Moreira printed "shift 1 of her stay" over a man. */
   wardSay(shiftLine(null, r.ward.shift, r.ward.shifts_before, pro()));
+  loadVisits();
   /* And again with the bed when the board answers, which it does from its own fifteen-second
      cache. Said twice rather than awaited, so a slow board never holds the page — and dropped if
      the head has been taken in the meantime, because by then the strip is saying something newer

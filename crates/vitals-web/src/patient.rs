@@ -141,10 +141,27 @@ impl Patient {
             messages.push(json!({"role": role, "content": content}));
         }
         messages.push(json!({"role":"user","content": question}));
+        self.chat(messages, 90)
+    }
 
+    /// Her answer to a note in her visitor book (`visit.rs`). The brief is the book's, not the
+    /// bedside's — her persona and where she is, never her case — and nothing before the note is
+    /// sent: each visitor is a stranger, and one visitor's words are not another's context.
+    pub fn answer_visitor(&self, brief: &str, note: &str) -> Result<String, String> {
+        self.chat(
+            vec![
+                json!({"role":"system","content": brief}),
+                json!({"role":"user","content": note}),
+            ],
+            120,
+        )
+    }
+
+    /// One completion from whichever gateway this encounter holds.
+    fn chat(&self, messages: Vec<Value>, max_tokens: u32) -> Result<String, String> {
         let body = json!({
             "model": self.wire.model,
-            "max_tokens": 90,
+            "max_tokens": max_tokens,
             "temperature": 0.7,
             "messages": messages
         });

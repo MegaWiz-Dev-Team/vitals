@@ -960,6 +960,50 @@ select,.btn{font-family:"IBM Plex Mono",monospace;font-size:.78rem;background:va
 html.is-ward #firstvisit{margin:0 0 .8rem;padding:1rem 1.1rem;border-radius:.6rem;
   border:1.5px solid var(--act);background:var(--act-soft)}
 html.is-ward #firstvisit p{margin:0 0 .35rem}
+/* The visitor book (`loadVisits` in bay.js). Its line is a row of the strip — the strip's whole
+   width, under the name, warm so it reads as people rather than as the chart — and the book opens
+   over the bay, so the cockpit keeps the rows it measured. Full screen on a phone. */
+html.is-ward #visitline{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem;
+  padding:.45rem .6rem;border-radius:.45rem;background:#FFF4E5;border:1px solid #F2C98B;font-size:.9rem;
+  /* A flex item may not shrink below its content by default, and the last note is one unbroken
+     line: at 390 px it pushed the page 53 px wide. */
+  min-width:0;max-width:100%;overflow:hidden}
+html.is-ward #visitline .vl-count b{font-size:1.05rem}
+html.is-ward #visitline .vl-last{flex:1 1 12rem;min-width:0;color:var(--ink-2,#4a5b5e);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.is-ward #visitline .vl-chain{color:var(--act)}
+html.is-ward #visitopen{min-height:40px}
+#visitbook{position:fixed;inset:0;z-index:50;background:rgba(15,23,25,.45);display:flex;
+  align-items:center;justify-content:center;padding:1rem}
+#visitbook[hidden]{display:none}
+#visitbook .vb-panel{background:var(--card,#fff);border-radius:.8rem;max-width:36rem;width:100%;
+  max-height:calc(100dvh - 2rem);overflow:auto;padding:1rem 1.1rem;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+#visitbook .vb-head{display:flex;justify-content:space-between;align-items:center;gap:.6rem}
+#visitbook h2{margin:0;font-size:1.15rem}
+#visitbook .vb-lead{margin:.3rem 0 .7rem;color:var(--ink-2,#4a5b5e);font-size:.9rem}
+#vb-form{display:flex;flex-direction:column;gap:.5rem}
+#vb-name,#vb-text{font:inherit;border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;
+  background:#fff;color:var(--ink)}
+#vb-name:focus,#vb-text:focus{outline:2px solid var(--act);outline-offset:1px}
+#visitbook .vb-row{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+#visitbook .vb-row .btn.go{margin-left:auto}
+#visitbook .vb-err{color:var(--alarm);font-size:.85rem}
+#vb-keep{margin:.8rem 0;padding:.7rem .8rem;border-radius:.6rem;border:1.5px solid var(--act);background:var(--act-soft)}
+#vb-keep[hidden]{display:none}
+#vb-keep .vb-ask{margin:0 0 .3rem;font-weight:600}
+#vb-keep .vb-perm{margin:0 0 .5rem;font-size:.85rem;color:var(--ink-2,#4a5b5e)}
+.vb-list{list-style:none;margin:.9rem 0 0;padding:0;display:flex;flex-direction:column;gap:.7rem}
+.vb-note{padding:.6rem .7rem;border:1px solid var(--line);border-radius:.6rem}
+.vb-text{margin:0;font-size:.98rem}
+.vb-who{margin:.15rem 0 0;font-size:.78rem;color:var(--ink-3)}
+.vb-chain{display:inline-block;margin-top:.3rem;font-size:.8rem;font-weight:600;color:var(--act)}
+.vb-reply{margin-top:.5rem;max-width:100%}
+.vb-empty{color:var(--ink-2,#4a5b5e)}
+html.vb-open body{overflow:hidden}
+@media (max-width:40rem){
+  #visitbook{padding:0;align-items:stretch}
+  #visitbook .vb-panel{max-width:none;max-height:none;height:100%;border-radius:0}
+}
 html.is-ward #firstvisit .fv-lead{font-size:1.15rem;line-height:1.35}
 html.is-ward #firstvisit .fv-free{font-weight:600}
 html.is-ward #firstvisit .fv-cost{color:var(--ink-2,#4a5b5e);font-size:.92rem}

@@ -26,6 +26,7 @@ pub mod rpc_scrub;
 pub mod serve;
 pub mod store;
 pub mod usage;
+pub mod visit;
 pub mod ward;
 pub mod ward_case;
 pub mod ward_chain;

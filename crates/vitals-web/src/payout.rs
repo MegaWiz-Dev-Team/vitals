@@ -221,7 +221,7 @@ use solana_system_interface::instruction as system_instruction;
 use std::str::FromStr;
 
 /// SPL Memo v2 — verified on devnet as an executable account under BPFLoader2.
-const MEMO_PROGRAM: &str = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+pub const MEMO_PROGRAM: &str = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 
 /// How many signatures to read back when rebuilding the paid set. One request's worth: past this
 /// the scan pages, and a payout key that has made a thousand payments needs a different design

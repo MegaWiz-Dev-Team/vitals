@@ -11,7 +11,7 @@ mod chain;
 mod fonts;
 use vitals_web::{
     archive, authors, fuel, lang, meter, news2, patient, payout, reading, rebuild, review, serve,
-    store, usage, ward, ward_case, ward_chain,
+    store, usage, visit, ward, ward_case, ward_chain,
 };
 
 use serde::Serialize;
@@ -118,6 +118,13 @@ const BUILD: &str = concat!("vitals ", env!("CARGO_PKG_VERSION"));
 /// of all the physician whose ruling lost its second half, ever finds out. A 413 is visible: the
 /// page keeps the draft and hands the answers back to be sent by hand.
 const REVIEW_MAX: usize = 1024 * 1024;
+/// A note for a patient's visitor book (`visit.rs`): 280 characters of Thai is 840 bytes, and the
+/// name and the JSON around them fit in the rest. Anything larger is not a note.
+const VISIT_BODY_MAX: usize = 4 * 1024;
+/// Notes one address may leave, per minute and per day. A classroom is one address and a visitor
+/// writes one or two; this is the line between a book and a flood.
+const VISIT_PER_MIN: usize = 3;
+const VISIT_PER_DAY: usize = 40;
 /// The pitch, served by the same process that serves the bay.
 ///
 /// Baked in rather than read from disk. Twice in one day a path that existed on the build machine
@@ -2300,6 +2307,9 @@ enum WardWork {
     /// Put the head down with nothing anchored. Her chart is untouched and this shift's tape is
     /// discarded — the next person gets her as this one found her.
     Release { session: String },
+    /// A visitor's note, kept on chain as a memo under the visitor's own key (`visit.rs`). Not the
+    /// ward's program: the memo touches no account of hers and nothing a replay reads.
+    Keep { patient_id: u64, note: String },
 }
 
 /// A half-signed ward transaction, waiting for the browser that must finish it.
@@ -3861,6 +3871,10 @@ fn door(path: &str) -> bool {
         // and a public one would let a stranger empty the ward's catalogue.
         || (path.starts_with("/api/ward/case/") && path.ends_with("/withdraw"))
         || path.starts_with("/api/ward/pack/")
+        // Hiding a note from a patient's visitor book. The book is public and so is writing in it;
+        // taking something out of it is the team's, and only from the book — a note its writer put
+        // on chain stays on chain.
+        || path == "/api/ward/visit/hide"
 }
 
 fn bearer_ok(req: &tiny_http::Request, token: &Option<String>) -> bool {
@@ -4598,6 +4612,110 @@ fn main() {
                         },
                     },
                 },
+            };
+            let _ = send_hardened(req, resp);
+            continue;
+        }
+        // ── a note in her visitor book (visit.rs) ───────────────────────────────────────────
+        //
+        // The second route that reads a body, here ahead of the match for the review's reason:
+        // `read_body` needs `&mut req`. A note is short, but it is free text in any script, and Thai
+        // percent-encoded costs nine bytes a character.
+        //
+        // Anybody may write, treated or not — that is what a visitor book is for. The window below
+        // is what stands between a public form and a full store; her answer goes through the same
+        // meter as `/api/say`, so a note past the month's ceiling is kept and simply not answered.
+        if ward_mode() && req.method() == &Method::Post && path == "/api/ward/visit" {
+            let addr = client_addr(&req);
+            if let meter::Verdict::SlowDown { retry_secs } =
+                meter.allow_budget(&format!("visit:{addr}"), VISIT_PER_MIN, VISIT_PER_DAY, &store)
+            {
+                let _ = send_hardened(req, json_code(serde_json::json!({
+                    "error": "that is a lot of notes — give it a minute",
+                    "retry_in": retry_secs,
+                }), 429));
+                continue;
+            }
+            let Some(pid) = param(&url, "patient").and_then(|p| p.parse::<u64>().ok()) else {
+                let _ = send_hardened(req, json_code(serde_json::json!({ "error": "which patient?" }), 400));
+                continue;
+            };
+            let body = match read_body(&mut req, VISIT_BODY_MAX) {
+                Ok(b) => b,
+                Err(BadBody::TooLong) => {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": "too long" }), 413));
+                    continue;
+                }
+                Err(BadBody::NotText) => {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": "unreadable" }), 400));
+                    continue;
+                }
+            };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) else {
+                let _ = send_hardened(req, json_code(serde_json::json!({ "error": "not json" }), 400));
+                continue;
+            };
+            let (name, text) = match visit::clean(v["name"].as_str(), v["text"].as_str().unwrap_or("")) {
+                Ok(t) => t,
+                Err(e) => {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": e }), 400));
+                    continue;
+                }
+            };
+            // Somebody this ward can describe: her row on the board, and the pack her name is in.
+            let board = ward_now(&ward_view, &store, &state_dir);
+            let her = board["patients"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|p| p["patient_id"] == pid).cloned());
+            let (Some(her), Some(pack)) = (her, ward_chain::pack_of(&store, pid)) else {
+                let _ = send_hardened(req, json_code(serde_json::json!({
+                    "error": "this ward cannot describe that patient, so there is no book to write in"
+                }), 404));
+                continue;
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            let mut note = visit::Note {
+                id: visit::note_id(now.as_millis() as u64, now.subsec_nanos()),
+                name,
+                text,
+                at: now.as_secs(),
+                reply: None,
+                hidden: false,
+                chain: None,
+                by: v["player"].as_str().and_then(pubkey).map(|k| k.to_string()),
+            };
+            // Her answer: from a bed or from home, with a voice, inside the meter — or none, and the
+            // note is kept all the same.
+            let want = lang::language(v["lang"].as_str());
+            let at = visit::where_she_is(her["state"].as_str().unwrap_or(""));
+            if let (Some(at), Some(pt)) = (at, patient.as_ref()) {
+                if let meter::Verdict::Ok = meter.allow(&addr, &store) {
+                    let place = ward::persona_pool()
+                        .into_iter()
+                        .find(|c| c.country == pack.persona.country)
+                        .map(|c| c.place.to_string())
+                        .filter(|p| !p.is_empty())
+                        .unwrap_or_else(|| pack.persona.country.clone());
+                    if let Ok(r) = pt.answer_visitor(&visit::brief(&pack.persona, &place, at, want), &note.text) {
+                        meter.spend(&store);
+                        note.reply = Some(r);
+                    }
+                }
+            }
+            let key = pid.to_string();
+            let mut book: visit::Book = store.get(visit::KIND, &key).unwrap_or_default();
+            book.add(note.clone());
+            let resp = match store.put(visit::KIND, &key, &book) {
+                Ok(()) => json(serde_json::json!({
+                    "note": visit::public_view(&note),
+                    "count": book.public().len(),
+                    // She asks to keep it on her chain when there is a key to sign with and a ward
+                    // whose door lets the relay pay.
+                    "may_keep": note.by.is_some() && ward_chain::door_here().plays(),
+                })),
+                Err(_) => json_code(serde_json::json!({ "error": "could not keep it — try again" }), 500),
             };
             let _ = send_hardened(req, resp);
             continue;
@@ -7097,6 +7215,108 @@ fn main() {
                 }
                 continue;
             }
+            // ── her visitor book (visit.rs) ─────────────────────────────────────────────────
+            // As anybody may read it: newest first, nothing the team hid, no writer's key.
+            (Method::Get, "/api/ward/visits") if ward_mode() => {
+                match param(&url, "patient").and_then(|p| p.parse::<u64>().ok()) {
+                    None => json_code(serde_json::json!({ "error": "which patient?" }), 400),
+                    Some(pid) => {
+                        let book: visit::Book = store.get(visit::KIND, &pid.to_string()).unwrap_or_default();
+                        let notes: Vec<_> = book.public().into_iter().map(visit::public_view).collect();
+                        json(serde_json::json!({ "patient_id": pid, "count": notes.len(), "notes": notes }))
+                    }
+                }
+            }
+            // A note onto her chain, when she asked and its writer said yes. Prepared like a shift's
+            // transactions — the relay pays, the visitor's browser signs — and finished at
+            // `/api/ward/submit`. Only the key that wrote the note, only once, and only while the door
+            // lets the relay pay: the memo is permanent, and so is whatever it says.
+            (Method::Get, "/api/ward/visit/keep") if ward_mode() => {
+                let door = ward_chain::door_here();
+                if !door.plays() {
+                    let _ = send_hardened(req, json_code(serde_json::json!({
+                        "refused": door.refusal(), "door": door.word()
+                    }), 409));
+                    continue;
+                }
+                let Some(who) = param(&url, "player").and_then(|k| pubkey(&k)) else {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": "no player key" }), 400));
+                    continue;
+                };
+                let pid = param(&url, "patient").and_then(|p| p.parse::<u64>().ok());
+                let (Some(pid), Some(nid)) = (pid, param(&url, "note")) else {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": "which note?" }), 400));
+                    continue;
+                };
+                let book: visit::Book = store.get(visit::KIND, &pid.to_string()).unwrap_or_default();
+                let Some(note) = book.notes.iter().find(|n| n.id == nid && !n.hidden) else {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": "that note is not in her book" }), 404));
+                    continue;
+                };
+                if note.chain.is_some() {
+                    let _ = send_hardened(req, json_code(serde_json::json!({ "error": "that note is already on her chain" }), 409));
+                    continue;
+                }
+                if note.by.as_deref() != Some(who.to_string().as_str()) {
+                    let _ = send_hardened(req, json_code(serde_json::json!({
+                        "error": "only the browser that wrote a note can put it on the chain"
+                    }), 403));
+                    continue;
+                }
+                let memo = ward_chain::pack_of(&store, pid)
+                    .and_then(|pack| visit::memo_text(pid, &pack.persona.name, note));
+                let Some(memo) = memo else {
+                    let _ = send_hardened(req, json_code(serde_json::json!({
+                        "error": "this note cannot be put on the chain"
+                    }), 409));
+                    continue;
+                };
+                let chain = match ward_chain::WardChain::connect() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = send_hardened(req, json_code(serde_json::json!({ "error": e }), 503));
+                        continue;
+                    }
+                };
+                match chain.prepare(visit::memo_ix(&who, &memo), &who) {
+                    Ok(pending) => {
+                        let msg = hex_bytes(&pending.message());
+                        ward_pendings.lock().unwrap().insert(who.to_string(), WardPending {
+                            pending,
+                            work: WardWork::Keep { patient_id: pid, note: nid.clone() },
+                            player: who,
+                        });
+                        json(serde_json::json!({ "sign": msg }))
+                    }
+                    Err(e) => json_code(serde_json::json!({ "error": e }), 503),
+                }
+            }
+            // Out of the book, on the team's word (the door's secret — see `door`). The chain keeps
+            // what it was given; the answer says so, so whoever hid it knows what is still out there.
+            (Method::Post, "/api/ward/visit/hide") if ward_mode() => {
+                let pid = param(&url, "patient").and_then(|p| p.parse::<u64>().ok());
+                match (pid, param(&url, "note")) {
+                    (Some(pid), Some(nid)) => {
+                        let key = pid.to_string();
+                        let mut book: visit::Book = store.get(visit::KIND, &key).unwrap_or_default();
+                        let on_chain = match book.find_mut(&nid) {
+                            None => None,
+                            Some(n) => {
+                                n.hidden = true;
+                                Some(n.chain.is_some())
+                            }
+                        };
+                        match on_chain {
+                            None => json_code(serde_json::json!({ "error": "no such note" }), 404),
+                            Some(on_chain) => match store.put(visit::KIND, &key, &book) {
+                                Ok(()) => json(serde_json::json!({ "hidden": true, "still_on_chain": on_chain })),
+                                Err(_) => json_code(serde_json::json!({ "error": "could not store" }), 500),
+                            },
+                        }
+                    }
+                    _ => json_code(serde_json::json!({ "error": "which note?" }), 400),
+                }
+            }
             (Method::Get, "/api/ward/submit") if ward_mode() => {
                 let Some(who) = param(&url, "player").and_then(|k| pubkey(&k)) else {
                     let _ = send_hardened(req, json_code(serde_json::json!({ "error": "no player key" }), 400));
@@ -7151,6 +7371,21 @@ fn main() {
                         }
                     }
                     (WardWork::Open, Ok(sig)) => json(serde_json::json!({ "opened": true, "tx": sig })),
+                    (WardWork::Keep { patient_id, note }, Ok(sig)) => {
+                        // Her book learns where the note now lives. A note hidden in the meantime
+                        // stays hidden: the chain has it either way, and the book is ours to keep.
+                        let key = patient_id.to_string();
+                        let mut book: visit::Book = store.get(visit::KIND, &key).unwrap_or_default();
+                        if let Some(n) = book.find_mut(note) {
+                            n.chain = Some(visit::OnChain {
+                                signature: sig.clone(),
+                                signer: work.player.to_string(),
+                                at: now_secs(),
+                            });
+                        }
+                        let _ = store.put(visit::KIND, &key, &book);
+                        json(serde_json::json!({ "kept": true, "tx": sig }))
+                    }
                     (WardWork::Take { patient_id }, Ok(sig)) => {
                         // A shift taken, counted here and nowhere earlier: the program has accepted
                         // it, the head is theirs and the lease is running. Counting the press would
@@ -9335,7 +9570,7 @@ mod tests {
         }
         // The factory's three doors are on the other guard, and deliberately not on this one:
         // this one's token is printed into `bay.js` for every visitor.
-        for p in ["/api/ward/queue", "/api/ward/pack/42", "/api/ward/case"] {
+        for p in ["/api/ward/queue", "/api/ward/pack/42", "/api/ward/case", "/api/ward/visit/hide"] {
             assert!(door(p), "{p} writes to the ward and takes the ward's own secret");
             assert!(!guarded(p),
                     "{p} must not answer to the page's token — it is on a public page, and this \
@@ -9365,6 +9600,10 @@ mod tests {
                   // were handed one link; a token on either is a review that never arrives, and
                   // "tell us what is wrong" is not a thing anyone should need an account for.
                   "/review", "/api/review",
+                  // A patient's visitor book: reading it, writing in it, and asking for a note to
+                  // be kept on chain. A visitor book only the people we gave a token to can sign
+                  // is not one. Hiding a note is the team's, and is on the door above.
+                  "/api/ward/visits", "/api/ward/visit", "/api/ward/visit/keep",
                   // Re-derivation is the product's whole claim. A token on it would mean
                   // "re-derivable by anyone we gave a token to", which is not the claim.
                   "/api/sce/0000000000000000000000000000000000000000000000000000000000000000"] {

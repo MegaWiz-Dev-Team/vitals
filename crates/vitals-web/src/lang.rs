@@ -1536,6 +1536,26 @@ const UI: &[Line] = &[
     Line { key: "beat_noted", tr: &[("th", "บันทึกไว้ในระเบียนแล้ว")] },
     Line { key: "off_language", tr: &[("th", "— คนไข้ตอบกลับมาเป็นภาษาอื่น")] },
     Line { key: "picker_label", tr: &[("th", "ภาษาที่คนไข้พูด")] },
+    // ── the visitor book ─────────────────────────────────────────────────
+    // A note for somebody in a bed, from somebody who is not treating them (2 Dec 2026). No
+    // pronoun anywhere: Thai needs none, and the English fallbacks take theirs from `pro()`.
+    Line { key: "visit_write", tr: &[("th", "เขียนให้กำลังใจ")] },
+    Line { key: "visit_notes", tr: &[("th", "ข้อความ")] },
+    Line { key: "visit_title", tr: &[("th", "สมุดเยี่ยม")] },
+    Line { key: "visit_lead", tr: &[("th", "ใครก็เขียนได้ ไม่ต้องรับเวรรักษา")] },
+    Line { key: "visit_name", tr: &[("th", "ชื่อของคุณ (ไม่ใส่ก็ได้)")] },
+    Line { key: "visit_text", tr: &[("th", "เขียนให้กำลังใจสักนิด")] },
+    Line { key: "visit_send", tr: &[("th", "ส่ง")] },
+    Line { key: "visit_sending", tr: &[("th", "กำลังส่ง…")] },
+    Line { key: "visit_empty", tr: &[("th", "ยังไม่มีใครเขียน เป็นคนแรกเลย")] },
+    Line { key: "visit_from", tr: &[("th", "ผู้มาเยี่ยม")] },
+    Line { key: "visit_close", tr: &[("th", "ปิด")] },
+    Line { key: "visit_no_reply", tr: &[("th", "ตอนนี้คนไข้ตอบไม่ได้ แต่ข้อความของคุณอยู่ในสมุดแล้ว")] },
+    Line { key: "visit_ask_keep", tr: &[("th", "ขอเก็บข้อความของคุณไว้ใน chain ของฉันได้ไหม")] },
+    Line { key: "visit_keep", tr: &[("th", "เก็บไว้ใน chain")] },
+    Line { key: "visit_not_now", tr: &[("th", "ไม่เป็นไร")] },
+    Line { key: "visit_keep_note", tr: &[("th", "บน chain ข้อความจะเป็นสาธารณะและอยู่ถาวร ไม่มีใครลบได้ แม้แต่ทีมเรา")] },
+    Line { key: "visit_kept", tr: &[("th", "⛓ อยู่บน chain แล้ว")] },
     // ── ending the attempt ───────────────────────────────────────────────────
     // The one control in the bay that cannot be taken back, and the three lines around it: what
     // it does, what the second press does, and what the feed says the moment it fires. Worded
