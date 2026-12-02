@@ -184,6 +184,20 @@ for (const [mode, station] of [['order', false], ['ask', true]]) {
   const before = s.log.spoken.length;
   btn.onclick();
   assert.equal(s.log.spoken.length, before + 1, 'and pressing it reads her reply');
+
+  // A visitor book on a chart page: the bay's case is somebody else, so the chart says who speaks.
+  const voices2 = [{ name: 'Daniel', lang: 'en-GB', localService: true }, { name: 'Kate', lang: 'en-GB', localService: true }];
+  const t = bedside({ who: 'Somchai · M 71', voices: voices2 });
+  t.api.speakHer('Thank you for writing.', { sex: 'F', age: 80 });
+  const v = t.log.spoken.at(-1);
+  assert.equal(v.voice.name, 'Kate', 'the chart’s woman, not the bay’s man');
+  assert.equal(v.pitch, 1.1);
+  assert.equal(v.rate, 0.85, 'of eighty');
+  const bubble2 = { children: [], appendChild(c) { this.children.push(c); } };
+  t.api.hearButton(bubble2, 'Thank you.', PRO_F, { sex: 'F', age: 80 });
+  assert.equal(bubble2.children[0].attrs['aria-label'], 'hear her say it', 'and the button names the chart’s patient');
+  bubble2.children[0].onclick();
+  assert.equal(t.log.spoken.at(-1).voice.name, 'Kate');
 }
 
 console.log('voice logic: the mic listens in the bedside’s language, sends questions and holds orders; she answers out loud when asked out loud');

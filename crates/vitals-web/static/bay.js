@@ -2425,20 +2425,22 @@ function voiceShape(sex,age){
   return { pitch: child?1.3 : sex==='F'?1.1 : sex==='M'?0.85 : 1, rate: old?0.85 : 0.95 };
 }
 const sexOf=e=>{ const p=pro(e); return p===PRO_F?'F':p===PRO_M?'M':null; };
-function speakHer(text){
+/* `who` is {sex, age} when the speaker is not the case in the bay — a visitor book on a chart page,
+   where `ep()` is whatever the bay last loaded. */
+function speakHer(text,who){
   const S=window.speechSynthesis; if(!S||!text)return;
-  const E=ep(), sex=sexOf(E), shape=voiceShape(sex, ageOf(E)), lang=replyLang(text);
+  const E=ep(), sex=who?who.sex:sexOf(E), shape=voiceShape(sex, who?who.age:ageOf(E)), lang=replyLang(text);
   const u=new SpeechSynthesisUtterance(String(text));
   u.lang=lang; u.pitch=shape.pitch; u.rate=shape.rate;
   const v=pickVoice(S.getVoices(), lang, sex); if(v)u.voice=v;
   S.cancel(); S.speak(u);
 }
 /* 🔊 under every answer she gives. A button, so a keyboard reaches it as well as a finger. */
-function hearButton(d,text){
+function hearButton(d,text,g,who){
   if(!window.speechSynthesis)return;
   const b=document.createElement('button'); b.type='button'; b.className='hear';
-  b.textContent='🔊'; b.title='hear it'; b.setAttribute('aria-label','hear '+pro().o+' say it');
-  b.onclick=()=>speakHer(text);
+  b.textContent='🔊'; b.title='hear it'; b.setAttribute('aria-label','hear '+(g||pro()).o+' say it');
+  b.onclick=()=>speakHer(text,who);
   d.appendChild(b);
 }
 /* What went wrong, in the transcript where the question would have been. `aborted` is a stop. */
@@ -4659,6 +4661,16 @@ function paintGuide(){
    chain, and the writer's own key signs the memo through the same round trip as a shift
    (`wardDo` → `/api/ward/visit/keep` → `/api/ward/submit`). */
 let VISITS=[], VISITKEEP=null;
+/* The chart page's patient, when the book is on a chart rather than a bed: a patient who went home
+   or died. Name, pronoun and voice come from that chart, because `ep()` and `pro()` there describe
+   whatever case the bay last held. */
+let VISITCHART=null;
+const visitName=()=>(WARDSHIFT&&WARDSHIFT.name)||(VISITCHART&&VISITCHART.name)||'';
+const visitPro=()=>VISITCHART
+  ?(/^m/i.test(VISITCHART.sex||'')?PRO_M:(/^f/i.test(VISITCHART.sex||'')?PRO_F:PRO_N)):pro();
+const visitVoice=()=>VISITCHART
+  ?{sex:/^m/i.test(VISITCHART.sex||'')?'M':(/^f/i.test(VISITCHART.sex||'')?'F':null), age:VISITCHART.age??null}
+  :undefined;
 const visitFrom=n=>n.name||PACK.ui.visit_from||'a visitor';
 const visitTx=sig=>'https://explorer.solana.com/tx/'+encodeURIComponent(sig)+'?cluster=devnet';
 async function loadVisits(){
@@ -4671,16 +4683,18 @@ async function loadVisits(){
   if($('#visitbook'))paintVisitList();
 }
 function paintVisitLine(){
-  const bar=$('#wardbar'); if(!bar)return;
+  /* A bed's strip, or the slot a chart page keeps for it under the patient's state. */
+  const host=$('#visitslot')||$('#wardbar'); if(!host)return;
   let line=$('#visitline');
-  if(!line){ line=document.createElement('div'); line.id='visitline'; bar.appendChild(line); }
+  if(!line){ line=document.createElement('div'); line.id='visitline'; host.appendChild(line); }
   const n=VISITS.length, last=VISITS[0];
   const words=PACK.ui.visit_notes||(n===1?'note':'notes');
   line.innerHTML='<span class="vl-count">💌 <b>'+n+'</b> '+esc(words)+'</span>'
-    +(last?'<span class="vl-last">“'+esc(last.text)+'” — '+esc(visitFrom(last))
-      +(last.chain?' <span class="vl-chain">⛓</span>':'')+'</span>':'')
+    /* The ⛓ first, where the ellipsis cannot take it. */
+    +(last?'<span class="vl-last">'+(last.chain?'<span class="vl-chain">⛓</span> ':'')
+      +'“'+esc(last.text)+'” — '+esc(visitFrom(last))+'</span>':'')
     +'<button class="btn go" id="visitopen" type="button"></button>';
-  $('#visitopen').textContent=PACK.ui.visit_write||('Write to '+pro().o);
+  $('#visitopen').textContent=PACK.ui.visit_write||('Write to '+visitPro().o);
   $('#visitopen').onclick=openVisitBook;
 }
 function openVisitBook(){
@@ -4702,10 +4716,12 @@ function openVisitBook(){
     $('#vb-close').onclick=closeVisitBook;
     $('#vb-form').onsubmit=sendVisit;
   }
-  const name=(WARDSHIFT&&WARDSHIFT.name)||'';
+  const name=visitName();
   $('#vb-title').textContent=(PACK.ui.visit_title||'Visitor book')+(name?' · '+name:'');
   $('#vb-close').textContent=PACK.ui.visit_close||'close';
-  $('#vb-lead').textContent=PACK.ui.visit_lead||'Anyone can write — you do not have to treat anybody.';
+  $('#vb-lead').textContent=VISITCHART
+    ?(PACK.ui.visit_lead_chart||'Anyone can leave a note here.')
+    :(PACK.ui.visit_lead||'Anyone can write — you do not have to treat anybody.');
   $('#vb-name').placeholder=PACK.ui.visit_name||'your name (optional)';
   $('#vb-text').placeholder=PACK.ui.visit_text||'a few words of encouragement';
   $('#vb-send').textContent=PACK.ui.visit_send||'send';
@@ -4728,7 +4744,7 @@ function paintVisitList(){
     li.textContent=PACK.ui.visit_empty||'Nobody has written yet. Be the first.';
     list.appendChild(li); return;
   }
-  const name=(WARDSHIFT&&WARDSHIFT.name)||'';
+  const name=visitName();
   for(const n of VISITS){
     const li=document.createElement('li'); li.className='vb-note';
     const say=document.createElement('p'); say.className='vb-text'; say.textContent='“'+n.text+'”';
@@ -4745,7 +4761,7 @@ function paintVisitList(){
       d.innerHTML='<span class="who"></span><span class="say"></span>';
       d.querySelector('.who').textContent=name;
       d.querySelector('.say').textContent=n.reply;
-      hearButton(d, n.reply);
+      hearButton(d, n.reply, visitPro(), visitVoice());
       li.appendChild(d);
     }
     list.appendChild(li);
@@ -4769,22 +4785,27 @@ async function sendVisit(e){
   $('#vb-text').value='';
   VISITS.unshift(r.note);
   paintVisitList(); paintVisitLine();
-  if(!r.note.reply){
-    const name=(WARDSHIFT&&WARDSHIFT.name)||'';
-    $('#vb-err').textContent=PACK.ui.visit_no_reply||(name+' cannot answer right now — your note is in the book.');
+  /* Said at a bed, where an answer was possible. On a chart page the patient went home or died,
+     and silence there is not news. */
+  if(!r.note.reply&&!VISITCHART){
+    $('#vb-err').textContent=PACK.ui.visit_no_reply||(visitName()+' cannot answer right now — your note is in the book.');
   }
   if(r.may_keep)askToKeep(r.note);
 }
-/* The patient's own request, under the note it is about — and what keeping it means, beside the
-   button that does it: a memo cannot be taken back by anybody. */
+/* The patient's own request, under the note it is about — when the patient answered; a plain
+   question when nobody did, because a request in the voice of somebody who could not reply is a
+   line put in their mouth. And beside the button, what keeping it means: a memo cannot be taken
+   back by anybody. */
 function askToKeep(note){
   VISITKEEP=note.id;
   const k=$('#vb-keep'); k.hidden=false;
   k.innerHTML='<p class="vb-ask"></p><p class="vb-perm"></p>'
     +'<div class="vb-row"><button class="btn go" type="button" id="vb-keepit"></button>'
     +'<button class="btn" type="button" id="vb-notnow"></button><span class="vb-err" id="vb-kerr"></span></div>';
-  const name=(WARDSHIFT&&WARDSHIFT.name)||'';
-  k.querySelector('.vb-ask').textContent=(name?name+': ':'')+'“'+(PACK.ui.visit_ask_keep||'May I keep your words on my chain?')+'”';
+  const name=visitName();
+  k.querySelector('.vb-ask').textContent=note.reply
+    ?(name?name+': ':'')+'“'+(PACK.ui.visit_ask_keep||'May I keep your words on my chain?')+'”'
+    :(PACK.ui.visit_ask_keep_plain||('Keep your note on '+(name||'this patient')+'’s chain?'));
   k.querySelector('.vb-perm').textContent=PACK.ui.visit_keep_note||'On the chain it is public and permanent — nobody can take it off, not even us.';
   $('#vb-keepit').textContent=PACK.ui.visit_keep||'Keep it on the chain';
   $('#vb-notnow').textContent=PACK.ui.visit_not_now||'Not now';
@@ -5041,10 +5062,14 @@ function chartPage(c, why){
     +'<p><b>'+esc(cap(g.s))+' '+esc(what)+'</b>'
       +(c.closed_at?' · '+esc(when(c.closed_at)):'')
       +(c.admitted_at?'<br>admitted '+esc(when(c.admitted_at)):'')+'</p>'
+    /* The visitor book, above the shifts: a stay that is over is still somebody people write to —
+       home again, and the patient answers; or remembered (2 Dec 2026). */
+    +'<div id="visitslot"></div>'
     +(shifts?'<h2 style="font-size:1rem;margin:1.4rem 0 .4rem">'
         +(c.shifts.length===1?'one shift':c.shifts.length+' shifts')
         +' on '+esc(g.p)+' chain</h2><ol style="line-height:1.9">'+shifts+'</ol>'
       :'<p>No shift was ever anchored on '+esc(g.p)+' chain.</p>'));
+  VISITCHART=c; loadVisits();
 }
 const cap=w=>String(w||'').charAt(0).toUpperCase()+String(w||'').slice(1);
 

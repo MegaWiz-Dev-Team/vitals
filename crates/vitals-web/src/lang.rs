@@ -1543,6 +1543,10 @@ const UI: &[Line] = &[
     Line { key: "visit_notes", tr: &[("th", "ข้อความ")] },
     Line { key: "visit_title", tr: &[("th", "สมุดเยี่ยม")] },
     Line { key: "visit_lead", tr: &[("th", "ใครก็เขียนได้ ไม่ต้องรับเวรรักษา")] },
+    // On a chart page: the stay is over — home again, or died — and nobody is being asked to treat.
+    Line { key: "visit_lead_chart", tr: &[("th", "ใครก็ฝากข้อความไว้ได้")] },
+    // Asked by the page, not by the patient, when the patient did not answer.
+    Line { key: "visit_ask_keep_plain", tr: &[("th", "เก็บข้อความนี้ไว้บน chain ไหม")] },
     Line { key: "visit_name", tr: &[("th", "ชื่อของคุณ (ไม่ใส่ก็ได้)")] },
     Line { key: "visit_text", tr: &[("th", "เขียนให้กำลังใจสักนิด")] },
     Line { key: "visit_send", tr: &[("th", "ส่ง")] },
