@@ -75,8 +75,12 @@ h1 .second{display:block;color:var(--proven);font-size:.72em;font-weight:600;mar
    panel never goes under 380 px, which is the width the rows were overflowing at. */
 @media (min-width:1280px){
   .wrap{display:grid;grid-template-columns:minmax(0,620px) minmax(380px,1fr);gap:0 1.6rem;
-    grid-template-areas:"rail rail" "head film" "mission film" "figs film" "sub panel"
+    grid-template-areas:"rail rail" "head film" "lede film" "mission film" "figs film" "sub panel"
       "stage panel" "tray demo" "links links";align-items:start}
+  /* The lede under the headline, where it was written to be read. It had no area here, so the grid
+     placed it after everything that had one — under the links, y 2,568 at 1440 × 900 (found 2 Dec
+     2026; the phone had the same gap and was fixed the same day). */
+  .wrap>.lede{grid-area:lede}
   /* The film takes the top of the right column and the beds sit under it. Measured at 1460×900
      before this was kept: the panel's top has to stay inside the first screen, or the film goes
      under the globe instead and the beds keep the column. */
