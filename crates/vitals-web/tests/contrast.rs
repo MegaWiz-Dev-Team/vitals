@@ -225,7 +225,7 @@ fn every_control_has_a_focus_rule_of_its_own() {
         ("static/world/index.html", &["a.take", ".filters button", ".yearrow button",
                                       ".yearrow input", ".panel .close", ".here .close",
                                       ".legend .note>summary"]),
-        ("static/bay.css", &[".btn", "#cmd"]),
+        ("static/bay.css", &[".btn", "#cmd", ".turn .hear"]),
     ];
     let mut quiet = Vec::new();
     for (page, controls) in wants {

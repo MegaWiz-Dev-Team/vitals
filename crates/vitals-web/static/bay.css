@@ -754,6 +754,16 @@ select,.btn{font-family:"IBM Plex Mono",monospace;font-size:.78rem;background:va
   color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem}
 #cmd:focus{outline:2px solid var(--act);outline-offset:1px;background:#fff}
 .mic{padding:.4rem .6rem}
+/* Listening. The one live thing on the bar says so, or a press that worked looks like one that did
+   nothing (see `micState` in bay.js). */
+.mic.on{background:var(--alarm);border-color:var(--alarm);color:#fff;animation:miclive 1.2s ease-in-out infinite}
+@keyframes miclive{50%{opacity:.6}}
+@media (prefers-reduced-motion:reduce){.mic.on{animation:none}}
+/* 🔊 under her answer: small, and on its own line under the bubble rather than inside her words. */
+.turn .hear{align-self:flex-start;margin:0 .3rem;padding:.35rem .7rem;font:inherit;font-size:.9rem;line-height:1;
+  background:transparent;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.turn .hear:hover{border-color:var(--ink-3)}
+.turn .hear:focus-visible{outline:2px solid var(--act);outline-offset:2px}
 
 /* ── rail ── */
 .rail{display:flex;flex-direction:column;gap:.7rem;min-width:0}

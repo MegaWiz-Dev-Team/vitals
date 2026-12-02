@@ -1894,6 +1894,7 @@ function doOrder(text,shown,named){ DIDWORK=true; disarmEnd(); ev('order','▸',
   step('&do='+encodeURIComponent(text)+(WARDSURFACE?'&mode='+encodeURIComponent(mode):''), named===undefined?namesADiagnosis(text):named); }
 async function askHer(q,shown){
   if(asking||!id)return; asking=true; $('#send').disabled=true;
+  const aloud=VOICED;   // asked out loud, answered out loud (see "your voice and hers")
   /* What was asked, as a person would read it back. `q` is what goes to the server — on the ward
      an intervention id, which is what her case is keyed by — and typing gets the same string
      both ways. */
@@ -1905,6 +1906,7 @@ async function askHer(q,shown){
   d.classList.remove('think');
   d.querySelector('.say').textContent = r.reply || ('— '+(r.error||'no answer'));
   if(!r.reply) d.classList.add('think');
+  else { hearButton(d, r.reply); if(aloud) speakHer(r.reply); }
   /* She was asked for one language and answered in another. Her answer still stands — it is
      still true about the case, and swallowing it would cost the learner the only reply the
      month's compute paid for. A note beside it, so a learner who chose Thai is told rather than
@@ -2387,11 +2389,98 @@ $('#diff').onclick=()=>{ if(examMode())return;
   if(timer){stop();run();} };
 $('#cmdf').onsubmit=e=>{ e.preventDefault(); const x=$('#cmd').value.trim(); if(!x)return;
   $('#cmd').value=''; fire(x); };
+/* ─── your voice and hers ────────────────────────────────────────────────────
+   Press 🎤 and speak: the words land in the box as they are heard, in the bedside's language. When
+   you stop, a question goes to her exactly as a typed one does. An order does not: it waits in the
+   box for ➤, because a misheard drug is on the tape for good and a misheard question costs five
+   seconds. Press 🎤 again to stop early.
+   She answers out loud when she was asked out loud, and every answer carries a 🔊 to hear it.
+   Both halves are the browser's own — its recognition, the device's voices — so nothing new runs on
+   our side; where the sound can go is in the privacy policy, §5.
+   The mic used to listen in en-GB whatever the bedside's language, say nothing while it listened,
+   swallow every error and leave the words in the box (2 Dec 2026). */
+const SPEECH_LANGS={en:'en-GB', th:'th-TH'};
+const speechLang=l=>SPEECH_LANGS[l]||'en-GB';
+/* Her reply is read in the language it is written in, not the one she was asked for: she can
+   answer in another (`off_language`), and a Thai voice reading English is noise. */
+const replyLang=t=>/[฀-๿]/.test(String(t))?'th-TH':'en-GB';
+const VOICE_F=/\b(female|woman|samantha|karen|moira|tessa|fiona|victoria|serena|kate|susan|zira|hazel|libby|sonia|kanya|premwadee|achara)\b/i;
+const VOICE_M=/\b(male|man|daniel|alex|fred|tom|oliver|arthur|rishi|aaron|david|george|james|ryan|thomas|niwat)\b/i;
+/* Which of the device's voices reads her: her language, then a voice that runs on the device over
+   one that sends the text away (it outweighs everything else), then the exact region, then a name
+   that says her sex. Voices carry no sex of their own; a name is the only hint, and no hint is fine. */
+function pickVoice(voices,lang,sex){
+  const want=String(lang).toLowerCase(), base=want.slice(0,2);
+  const norm=v=>String(v.lang||'').toLowerCase().replace('_','-');
+  const named=(v,re)=>!!sex&&re.test(String(v.name||''));
+  const score=v=>(v.localService?8:0)+(norm(v)===want?4:0)
+    +(named(v,sex==='F'?VOICE_F:VOICE_M)?3:0)-(named(v,sex==='F'?VOICE_M:VOICE_F)?3:0);
+  const pool=(voices||[]).filter(v=>norm(v).slice(0,2)===base);
+  return pool.slice().sort((a,b)=>score(b)-score(a))[0]||null;
+}
+/* A little higher for her, lower for him, higher still for a child, slower for the old. No sex on
+   the label, no guess: the device's own pitch. */
+function voiceShape(sex,age){
+  const child=age!=null&&age<13, old=age!=null&&age>=70;
+  return { pitch: child?1.3 : sex==='F'?1.1 : sex==='M'?0.85 : 1, rate: old?0.85 : 0.95 };
+}
+const sexOf=e=>{ const p=pro(e); return p===PRO_F?'F':p===PRO_M?'M':null; };
+function speakHer(text){
+  const S=window.speechSynthesis; if(!S||!text)return;
+  const E=ep(), sex=sexOf(E), shape=voiceShape(sex, ageOf(E)), lang=replyLang(text);
+  const u=new SpeechSynthesisUtterance(String(text));
+  u.lang=lang; u.pitch=shape.pitch; u.rate=shape.rate;
+  const v=pickVoice(S.getVoices(), lang, sex); if(v)u.voice=v;
+  S.cancel(); S.speak(u);
+}
+/* 🔊 under every answer she gives. A button, so a keyboard reaches it as well as a finger. */
+function hearButton(d,text){
+  if(!window.speechSynthesis)return;
+  const b=document.createElement('button'); b.type='button'; b.className='hear';
+  b.textContent='🔊'; b.title='hear it'; b.setAttribute('aria-label','hear '+pro().o+' say it');
+  b.onclick=()=>speakHer(text);
+  d.appendChild(b);
+}
+/* What went wrong, in the transcript where the question would have been. `aborted` is a stop. */
+function micTrouble(c){
+  if(c==='aborted')return '';
+  return ({
+    'not-allowed':'the microphone is blocked for this page — allow it, or type',
+    'service-not-allowed':'this browser will not listen here — type instead',
+    'no-speech':'heard nothing — press 🎤 and speak',
+    'audio-capture':'no microphone was found — type instead',
+    'network':'the browser could not reach its speech service — type instead',
+    'language-not-supported':'this browser cannot listen in this language — type instead'
+  })[c]||'the microphone stopped ('+c+') — type instead';
+}
+let LISTEN=null, VOICED=false;
+function micState(on){
+  const m=$('#mic'); if(!m)return;
+  m.classList.toggle('on',on); m.setAttribute('aria-pressed',String(on));
+  m.title=on?'listening — press again to stop':'voice';
+}
 $('#mic').onclick=()=>{
+  if(LISTEN){ LISTEN.stop(); return; }
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR)return turn('sys note','','this browser has no speech recognition');
-  const r=new SR(); r.lang='en-GB'; r.onresult=ev=>{ $('#cmd').value=ev.results[0][0].transcript; }; r.start();
+  if(!SR)return turn('sys note','','this browser cannot listen — type instead');
+  /* She stops when you start. And iOS lets a page speak only once it has spoken inside a press, so
+     a silent word here is what lets her answer out loud when the reply arrives. */
+  const S=window.speechSynthesis;
+  if(S){ S.cancel(); const u=new SpeechSynthesisUtterance(''); u.volume=0; S.speak(u); S.getVoices(); }
+  const box=$('#cmd'), r=new SR(); let heard='';
+  r.lang=speechLang(LANG); r.interimResults=true; r.continuous=false; r.maxAlternatives=1;
+  r.onresult=e=>{ heard=Array.from(e.results).map(x=>x[0].transcript).join(''); box.value=heard; };
+  r.onerror=e=>{ const w=micTrouble(e.error); if(w)turn('sys note','',w); };
+  r.onend=()=>{
+    LISTEN=null; micState(false);
+    const x=heard.trim(); if(!x||box.disabled)return;
+    if(mode==='ask'&&!ep().station){ box.value=''; VOICED=true; fire(x); VOICED=false; }
+    else box.focus();
+  };
+  try{ r.start(); LISTEN=r; micState(true); }
+  catch(e){ turn('sys note','','the microphone could not start — type instead'); }
 };
+addEventListener('pagehide',()=>{ if(window.speechSynthesis)speechSynthesis.cancel(); });
 /* A bedside device knows the session it is watching, who is in the bed, and whether the room is
    an exam. The first two because a monitor with someone else's name at the top is a wrong-patient
    error a clinician clocks in half a second — the pane used to print "Ing · F 19" over every

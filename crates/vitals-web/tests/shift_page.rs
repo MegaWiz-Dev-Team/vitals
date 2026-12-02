@@ -81,6 +81,24 @@ fn the_shift_pages_decisions_hold() {
     );
 }
 
+/// The 🎤 and her voice: `voice_logic.mjs` runs the block from `bay.js` against a fake recogniser
+/// and a fake speech engine — the language it listens in, a question sent and an order held, errors
+/// said, and her reply read aloud only when she was asked aloud.
+#[test]
+fn the_bedside_listens_and_she_answers_out_loud() {
+    let out = Command::new("node")
+        .arg(repo().join("crates/vitals-web/tests/voice_logic.mjs"))
+        .arg(repo().join("crates/vitals-web/static/bay.js"))
+        .output()
+        .expect("run node");
+    assert!(
+        out.status.success(),
+        "the bedside's voice failed:\n{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// **The ask bar has to be reachable.**
 ///
 /// On a desktop the bay is a cockpit: `100dvh`, no page scroll, each column scrolling inside

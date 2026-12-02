@@ -75,6 +75,8 @@ if command -v node >/dev/null 2>&1; then
   # interpolated template carrying a bare she/he/her/him/his. From cwf/ops, where it was written;
   # it belongs here, with the pronoun code it guards.
   gate "patient words"  node crates/vitals-web/tests/world/patient_words.mjs crates/vitals-web/static/world/index.html crates/vitals-web/static/bay.js
+  # The bedside's 🎤 and her voice, run against a fake recogniser and a fake speech engine.
+  gate "voice logic"    node crates/vitals-web/tests/voice_logic.mjs crates/vitals-web/static/bay.js
 else
   printf '  \033[33mskip\033[0m  globe logic — node not installed (CI still runs it)\n'
 fi
