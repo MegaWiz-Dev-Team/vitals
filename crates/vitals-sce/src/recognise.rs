@@ -79,7 +79,8 @@ fn is_abbreviation(k: &str) -> bool {
 
 /// Where canonical keyword `k` occurs in canonical text `t` as something the learner actually
 /// wrote, as byte ranges: an abbreviation only as a whole word or its plural (a [`STEMS`] entry at
-/// the start of a word), never wholly inside a [`PROTECTED`] compound.
+/// the start of a word; one written with its trailing space, at the start of a word), never wholly
+/// inside a [`PROTECTED`] compound.
 fn occurrences(t: &str, k: &str) -> Vec<(usize, usize)> {
     let mut shields: Vec<(usize, usize)> = Vec::new();
     for c in protected() {
@@ -89,12 +90,19 @@ fn occurrences(t: &str, k: &str) -> Vec<(usize, usize)> {
     }
     let abbrev = is_abbreviation(k);
     let stem = abbrev && STEMS.contains(&k);
+    // An abbreviation written with the space after it (`or ` — EP3's operating room) already ends at
+    // a word's end; it must also start at a word's start, or "admit for observation" calls ENT and
+    // anaesthesia. Ported from embla-cloud's copy (21 Nov 2026), the one fix it had and this lacked.
+    let opens_word = k.strip_suffix(' ').is_some_and(|core| !core.contains(' ') && is_abbreviation(core));
     let word = |c: char| c.is_ascii_alphanumeric();
     t.match_indices(k)
         .map(|(i, m)| (i, i + m.len()))
         .filter(|&(i, end)| {
+            let before = t[..i].chars().next_back().is_some_and(word);
+            if opens_word && before {
+                return false;
+            }
             if abbrev {
-                let before = t[..i].chars().next_back().is_some_and(word);
                 // A plural is the word: "abgs", "nebs", "rubs".
                 let rest = &t[end..];
                 let rest = rest.strip_prefix('s').filter(|r| !r.starts_with(word)).unwrap_or(rest);
@@ -360,6 +368,20 @@ mod tests {
         assert!(contains("friction rubs", "rub"));
         assert!(!contains("patients", "ent"), "a plural still starts a word");
         assert!(!contains("ivsomething", "iv"), "an s that runs on is not a plural");
+    }
+
+    #[test]
+    fn an_abbreviation_written_with_its_space_starts_a_word() {
+        // EP3's operating room is `or ` — the space already ends it at a word's end. Inside "for" it
+        // was "admit for observation" calling ENT and anaesthesia.
+        assert!(!contains("admit for observation", "or "));
+        assert!(!contains("monitor her closely", "or "));
+        assert!(contains("take him to or now", "or "));
+        assert!(contains("or now", "or "));
+        assert!(contains("ส่งor ด่วน", "or "), "a Thai letter is a word boundary here too");
+        // A keyword with a space inside it is a phrase, not an abbreviation: unchanged.
+        assert!(contains("the iv line", "iv line"));
+        assert!(contains("call the airway team", "airway team"));
     }
 
     #[test]

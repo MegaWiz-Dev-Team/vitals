@@ -107,6 +107,10 @@ fn the_same_trap_in_the_other_episodes() {
     assert_eq!(before("ep3", "calm the patient"), "call_airway_team");
     assert_ne!(now("ep3", "calm the patient"), "call_airway_team");
     assert_eq!(now("ep3", "call ent and anaesthesia"), before("ep3", "call ent and anaesthesia"));
+    // `or ` (operating room) inside "for": admitting him called ENT and anaesthesia.
+    assert_eq!(before("ep3", "admit for observation"), "call_airway_team");
+    assert_eq!(now("ep3", "admit for observation"), "");
+    assert_eq!(now("ep3", "take him to or now"), "call_airway_team");
 }
 
 #[test]
@@ -159,6 +163,7 @@ const NEGATED: &[(&str, &str, &str, &str)] = &[
     ("ep2", "no aspirin", "aspirin", ""),
     ("ep2", "don't give aspirin", "aspirin", ""),
     ("ep2", "ไม่ต้องให้แอสไพริน", "aspirin", ""),
+    ("ep2", "ไม่ให้ aspirin", "aspirin", ""),
     ("ep2", "no nitrate", "nitrate", ""),
     ("ep2", "no heparin", "heparin", ""),
     ("ep3", "no antibiotics", "ceftriaxone", ""),
@@ -320,6 +325,7 @@ const ALIASES_MOVED: &[(&str, &str, &str)] = &[
     ("ep3", "where is the pain — what makes it better?", "secure_airway"),
     ("ep5", "where is the pain — what makes it better?", "intubate"),
     ("ep3", "can you finish a sentence?", "call_airway_team"), // ent in "sentence"
+    ("ep3", "did you faint — even for a moment?", "call_airway_team"), // `or ` in "for" (v0.10.6)
     ("osce-b3", "immunisations?", "exam_sats"),                // sat inside "immunisations"
     ("osce-c2", "broad-spectrum antibiotics now", "ics_controller"), // ics in "antibiotics"
     // osce-d3 keys its exposure history on "ate" and "eat": asking about breathing, or ordering a
